@@ -13,7 +13,7 @@
   "license": "ISC",
   "dependencies": {
     "@verdaccio/types": "^10.0.0",
-    "ldapts": "^3.1.1"
+    "ldapts": "^8.1.7"
   },
   "devDependencies": {
     "typescript": "^4.4.4"
