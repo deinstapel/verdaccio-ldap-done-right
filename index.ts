@@ -1,7 +1,12 @@
-import { Client } from 'ldapts';
+import createError from 'http-errors';
+import { Client, InvalidCredentialsError } from 'ldapts';
 import { Pool } from './pool';
 import { Cache } from './cache';
-import { AuthCallback, IPluginAuth, Logger, PluginOptions } from '@verdaccio/types';
+import type { pluginUtils } from '@verdaccio/core';
+import type { Logger } from '@verdaccio/types';
+
+type AuthCallback = pluginUtils.AuthCallback;
+type IPluginAuth<T> = Pick<pluginUtils.Auth<T>, 'authenticate'>;
 
 export type LDAPConfig = {
   ldapURL: string;
@@ -20,7 +25,7 @@ export default class LDAPAuth implements IPluginAuth<LDAPConfig> {
   private pool: Pool<Client>;
   private cache: Cache;
 
-  public constructor(private config: LDAPConfig, stuff: PluginOptions<LDAPConfig>) {
+  public constructor(private config: LDAPConfig, stuff: pluginUtils.PluginOptions) {
     this.logger = stuff.logger;
     this.config = config;
     this.pool = new Pool(() => new Client({ url: this.config.ldapURL }), this.config.ldapConnections || 10);
@@ -48,7 +53,7 @@ export default class LDAPAuth implements IPluginAuth<LDAPConfig> {
           filter: this.config.searchFilter.replace('{{username}}', user)
         });
         if (result.searchEntries.length !== 1) {
-          throw new Error(`Failed to receive user ${result.searchEntries}`);
+          throw new InvalidCredentialsError(`Failed to receive user ${result.searchEntries}`);
         }
         const userDn = result.searchEntries[0].dn;
         const groupsResult = await client.search(this.config.groupBase, {
@@ -83,6 +88,13 @@ export default class LDAPAuth implements IPluginAuth<LDAPConfig> {
       callback(null, groups)
     }, err => {
       this.logger.trace(`Auth Fail for user ${user}: ${err}`);
+      if (err instanceof InvalidCredentialsError) {
+        // verdaccio >= 7 answers 500 unless the error carries a 4xx status
+        const authErr: any = createError(401, 'bad username/password, access denied');
+        authErr.code = 401;
+        callback(authErr, false);
+        return;
+      }
       callback(err, false)
     });
   }
